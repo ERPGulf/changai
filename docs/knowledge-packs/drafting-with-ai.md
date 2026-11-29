@@ -1,5 +1,7 @@
 # Drafting with an AI tool
 
+> This page is the short version. For every stage with every prompt, see [Building your pack with Claude: complete walkthrough](using-claude.md). Whichever you use, give the assistant the [format reference](format-reference.md): it does not know this format otherwise.
+
 An AI coding tool with access to your repository can write most of the first draft in minutes; your job becomes checking it. This works for public and private apps: for a private app, run the tool on your own machine against the local code.
 
 A prompt that works:
@@ -53,7 +55,7 @@ print("Not found in the app:", [x for x in named if x not in have] or "none")
 
 If your code is confidential, use a tool and settings your company allows for that code, or a model running on your own hardware.
 
-[Previous: Step 5: Tools, actions, masters and examples](step-5-tools-masters-examples.md) · [Contents](README.md) · [Next: Review and upkeep](review-and-upkeep.md)
+[Previous: Writing questions and answers](questions-and-answers.md) · [Contents](README.md) · [Next: Review and upkeep](review-and-upkeep.md)
 
 ---
 
