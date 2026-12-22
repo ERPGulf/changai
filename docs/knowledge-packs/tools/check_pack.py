@@ -11,7 +11,9 @@ It checks that:
      exists in the app's fixtures or doctype files;
   3. every topic points to something that exists in the pack;
   4. every example uses a metric, report, tool or doctype defined in the pack;
-  5. no example asks for a field listed under `never_send`.
+  5. no example asks for a field listed under `never_send`;
+  6. every metric's `fixed_filters` on a status field uses a value defined under
+     `status_field` or `status_fields`.
 
 It reads only local files. Nothing is sent anywhere.
 """
@@ -135,6 +137,26 @@ def main(path):
             warnings.append(f"report '{name}' is not used in any example")
     if pack.get("status") == "Reviewed" and not pack.get("reviewed_by"):
         warnings.append("status is Reviewed but reviewed_by is empty")
+
+    # 6. metric fixed_filters vs status_field(s)
+    statuses = list(status_entries(pack))
+    default_source = (pack.get("metric_defaults") or {}).get("source")
+    for m in pack.get("metrics") or []:
+        m_name = m.get("name", "?")
+        src = m.get("source") or default_source
+        for flt in m.get("fixed_filters") or []:
+            if not isinstance(flt, (list, tuple)) or len(flt) != 3:
+                continue
+            field, op, val = flt
+            for st in statuses:
+                if field == st.get("fieldname") and (not st.get("doctypes") or src in st["doctypes"]):
+                    allowed = st.get("values") or {}
+                    check_vals = val if (op == "in" and isinstance(val, list)) else ([val] if op == "=" else [])
+                    for v in check_vals:
+                        if v not in allowed:
+                            problems.append(
+                                f"metric '{m_name}': fixed_filters {field} uses '{v}', which is not listed in status values"
+                            )
 
     print(f"{path}: {len(examples)} examples, {len(metrics)} metrics, {len(reports)} reports")
     for p in problems:

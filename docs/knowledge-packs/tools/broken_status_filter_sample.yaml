@@ -1,0 +1,42 @@
+# Small broken sample pack for check_pack.py check #6:
+# metric fixed_filters references a status value not listed in status_field.values.
+
+pack_version: 1
+app: zatca_erpgulf
+app_title: ZATCA ERPGulf (Broken Sample)
+status: Draft
+
+overview: >
+  Minimal broken sample pack used to verify that check_pack.py catches a metric
+  fixed_filter whose status value is not listed under status_field.values.
+
+flow:
+  - "Sales Invoice is submitted and sent to ZATCA."
+
+applies_when: "Company.custom_zatca_invoice_enabled = 1."
+
+topics:
+  status values: [status_field]
+
+status_field:
+  doctypes: [Sales Invoice]
+  fieldname: custom_zatca_status
+  default: "Not Submitted"
+  values:
+    "Not Submitted": "Not yet accepted by ZATCA."
+    "CLEARED": "Standard invoice cleared by ZATCA."
+
+metrics:
+  - name: Invoices With Bad Status
+    source: Sales Invoice
+    value: count
+    date_field: posting_date
+    fixed_filters: [[custom_zatca_status, "=", "Cleared"]]
+
+metric_defaults:
+  source: Sales Invoice
+  date_field: posting_date
+
+examples:
+  - question: "How many invoices have the bad status?"
+    tool: "get_metric(Invoices With Bad Status)"
