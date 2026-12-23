@@ -117,8 +117,11 @@ def _as_base64(tag: int, value: bytes) -> str:
 def _check_fields(fields: dict) -> list[str]:
     """Flag suspicious values without rejecting the QR."""
     warnings = []
-    if not re.fullmatch(r"[0-9]{15}", fields["vat_number"]):
+    vat_number = fields["vat_number"]
+    if not re.fullmatch(r"[0-9]{15}", vat_number):
         warnings.append("VAT number is not 15 digits.")
+    if not (vat_number.startswith("3") and vat_number.endswith("3")):
+        warnings.append("VAT number must start and end with 3.")
     try:
         datetime.fromisoformat(fields["timestamp"].replace("Z", "+00:00"))
     except ValueError:
