@@ -1,4 +1,5 @@
 import base64
+from pathlib import Path
 
 import pytest
 
@@ -20,6 +21,10 @@ PHASE_2 = {
 }
 
 
+# QR of a phase 2 test invoice from saudi-demo, copied from its XML.
+REAL_QR_FILE = Path(__file__).with_name("saudi_demo_qr.txt")
+
+
 def b64(data: bytes) -> str:
     return base64.b64encode(data).decode()
 
@@ -39,6 +44,25 @@ def test_phase_2_values_are_returned_as_base64():
     # tags 8 and 9 are raw bytes: returned as base64
     assert base64.b64decode(result["public_key"]) == PHASE_2["public_key"]
     assert base64.b64decode(result["certificate_signature"]) == PHASE_2["certificate_signature"]
+
+
+def test_real_qr_returns_tags_6_and_7_unchanged():
+    qr = REAL_QR_FILE.read_text(encoding="ascii").strip()
+
+    # Read the raw tag values here, without using the decoder.
+    data, raw, position = base64.b64decode(qr), {}, 0
+    while position < len(data):
+        tag, length = data[position], data[position + 1]
+        raw[tag] = data[position + 2 : position + 2 + length]
+        position += 2 + length
+
+    result = decode_zatca_qr(qr)
+    assert result.get("phase") == 2, result.get("error")
+    assert result["invoice_hash"] == raw[6].decode("ascii")
+    assert result["digital_signature"] == raw[7].decode("ascii")
+    # They really are base64 text: a SHA-256 hash and a DER signature.
+    assert len(base64.b64decode(result["invoice_hash"], validate=True)) == 32
+    assert base64.b64decode(result["digital_signature"], validate=True)[:1] == b"\x30"
 
 
 def test_tags_6_and_7_that_are_raw_bytes_are_still_base64_encoded():
@@ -93,6 +117,12 @@ def test_bad_vat_number_is_flagged(vat):
     result = decode_zatca_qr(encode_zatca_qr({**PHASE_1, "vat_number": vat}))
     assert result["vat_number"] == vat
     assert "VAT number is not 15 digits." in result["warnings"]
+
+
+@pytest.mark.parametrize("vat", ["310122393500002", "210122393500003"])
+def test_vat_number_must_start_and_end_with_three(vat):
+    result = decode_zatca_qr(encode_zatca_qr({**PHASE_1, "vat_number": vat}))
+    assert "VAT number must start and end with 3." in result["warnings"]
 
 
 def test_bad_date_and_amount_are_flagged():
