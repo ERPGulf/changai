@@ -1,0 +1,441 @@
+# changAI knowledge pack for gposlive
+# Target location in the app repo: gposlive/changai/knowledge_pack.yaml
+#
+# STATUS: DRAFT. Written from ERPGulf/GPosLive (commit 404bab3); review with the
+# GPosLive app owner (Sithara) before moving to gposlive/changai/knowledge_pack.yaml
+# and update source.commit to the target commit at that time.
+
+pack_version: 1
+app: gposlive
+app_title: GPosLive
+source:
+  repository: https://github.com/ERPGulf/GPosLive
+  commit: 404bab3
+drafted_on: 2026-12-22
+reviewed_by: null
+status: Draft
+
+# ---------------------------------------------------------------------------
+# 1. Overview
+# ---------------------------------------------------------------------------
+overview: >
+  Point of Sale (POS) app for ERPNext, forked from POS Awesome. Cashiers open a
+  POS Opening Shift, sell items and create Sales Invoices or Sales Orders from the
+  POS screen, apply POS Offers, POS Coupons, Referral Codes, and Delivery Charges,
+  accept payments, and reconcile totals in a POS Closing Shift. The app does not
+  replace ERPNext accounting; it submits standard Sales Invoices, Sales Orders,
+  and Payment Entries linked to POS shifts.
+
+flow:
+  - "Cashier opens a POS Opening Shift (status = 'Open' on submit) with opening balances per Mode of Payment."
+  - "Sales Invoices are created in POS and linked to the shift via Sales Invoice.posa_pos_opening_shift."
+  - "POS Offers, POS Coupons, Referral Codes, and Delivery Charges may be applied on the Sales Invoice or Sales Order."
+  - "At shift end, Cashier submits a POS Closing Shift to reconcile expected vs closing amounts; the linked POS Opening Shift status becomes 'Closed'."
+  - "A submitted POS Opening Shift cannot be deleted or used once closed; cancelling sets status to 'Cancelled'."
+
+applies_when: "Cashier uses the GPosLive POS page (/desk/posapp) with an active POS Profile and an Open POS Opening Shift."
+
+topics:
+  shift status:       [status_field]
+  shifts:             [app_doctypes.POS Opening Shift, app_doctypes.POS Closing Shift, app_doctypes.POS Closing Shift Detail]
+  pos invoices:       [doctypes.Sales Invoice, doctypes.Sales Invoice Item, doctypes.Sales Invoice Payment]
+  pos orders:         [doctypes.Sales Order, doctypes.Sales Order Item]
+  offers and coupons: [app_doctypes.POS Offer, app_doctypes.POS Coupon, app_doctypes.Referral Code]
+  delivery charges:   [app_doctypes.Delivery Charges, doctypes.Address]
+  pos settings:       [doctypes.POS Profile, doctypes.Company, doctypes.Customer]
+  flow:               [flow, applies_when]
+
+# ---------------------------------------------------------------------------
+# 2. Status field
+# ---------------------------------------------------------------------------
+status_field:
+  doctypes: [POS Opening Shift]
+  fieldname: status
+  meaning: "Whether a cashier shift is still draft, open for POS billing, closed by a closing shift, or cancelled."
+  default: "Draft"
+  values:
+    "Draft": "Shift saved but not yet submitted (docstatus = 0)."
+    "Open": "Submitted shift currently active for POS billing (docstatus = 1 and pos_closing_shift is empty)."
+    "Closed": "Shift reconciled and closed by a submitted POS Closing Shift."
+    "Cancelled": "Shift cancelled (docstatus = 2)."
+  groups:
+    active: ["Open"]
+    finished: ["Closed", "Cancelled"]
+  notes:
+    - "Sales Invoice validation checks that the linked POS Opening Shift has status = 'Open'."
+
+# ---------------------------------------------------------------------------
+# 3. Fields added to standard doctypes
+# ---------------------------------------------------------------------------
+doctypes:
+  Sales Invoice:
+    use_for: "POS sales, returns, applied offers/coupons, delivery charges, and shift linkage."
+    fields:
+      posa_pos_opening_shift: "Name of the POS Opening Shift this invoice belongs to."
+      posa_is_printed: "1 = invoice was printed from POS."
+      custom_returned_item_note: "Reason selected when returning an item (e.g., Damaged item received, Wrong item delivered)."
+      posa_delivery_charges: "Link to Delivery Charges applied on this invoice."
+      posa_delivery_charges_rate: "Delivery charge amount applied on this invoice."
+      posa_offers: "Table of POS Offer Detail rows applied to this invoice."
+      posa_coupons: "Table of POS Coupon Detail rows applied to this invoice."
+      posa_notes: "Additional POS notes on the invoice."
+      posa_delivery_date: "Delivery date set from POS."
+    related_standard_fields:
+      is_pos: "1 = POS invoice."
+      is_return: "1 = return / credit note (stored as negative amounts)."
+      owner: "Cashier user who created the invoice (Sales Invoice has no 'user' field)."
+      pos_profile: "POS Profile used for the invoice."
+      base_grand_total: "Gross invoice amount including VAT, in company currency."
+      base_net_total: "Net sales amount excluding VAT, in company currency."
+
+  Sales Invoice Item:
+    use_for: "POS item-level offers, replacement flags, notes, and return reasons."
+    fields:
+      posa_row_id: "Unique row identifier used by POS to track offers and replacements."
+      posa_offers: "Serialized offers applied to this item."
+      posa_offer_applied: "1 = a POS Offer was applied to this row."
+      posa_is_offer: "1 = this row is a free/promotional offer item."
+      posa_is_replace: "Row ID of the original item replaced by this offer item."
+      posa_notes: "Additional item notes."
+      posa_delivery_date: "Item-level delivery date."
+      custom_additional_notes: "Select reason on item (Mismatch, Not interested, Damaged)."
+
+  Sales Invoice Payment:
+    use_for: "Payment rows on a POS Sales Invoice."
+    fields:
+      custom_transaction_id: "External payment transaction reference."
+
+  Sales Order:
+    use_for: "Sales Orders created from POS with offers, coupons, and notes."
+    fields:
+      posa_offers: "Table of POS Offer Detail rows applied to this order."
+      posa_coupons: "Table of POS Coupon Detail rows applied to this order."
+      posa_notes: "Additional POS notes on the order."
+
+  Sales Order Item:
+    use_for: "POS item tracking on Sales Orders."
+    fields:
+      posa_row_id: "Unique row identifier used by POS."
+      posa_notes: "Additional item notes."
+
+  POS Profile:
+    use_for: "POS terminal configuration: permissions, discounts, returns, delivery, and payments."
+    fields:
+      posa_cash_mode_of_payment: "Mode of Payment used for cash reconciliation in POS Closing Shift."
+      posa_allow_delete: "1 = allow auto-deleting draft POS invoices."
+      posa_allow_user_to_edit_rate: "1 = cashier can edit item rate in POS."
+      posa_allow_user_to_edit_additional_discount: "1 = cashier can edit invoice-level discount."
+      posa_allow_user_to_edit_item_discount: "1 = cashier can edit item-level discount."
+      posa_use_percentage_discount: "1 = enter discounts as percentage."
+      posa_max_discount_allowed: "Maximum discount percentage allowed in POS."
+      posa_allow_return: "1 = allow returns in POS."
+      custom_return_period_days: "Number of days within which a return is allowed (default 15)."
+      posa_allow_credit_sale: "1 = allow credit sales in POS."
+      posa_allow_partial_payment: "1 = allow partial payments."
+      posa_display_items_in_stock: "1 = hide out-of-stock items in POS."
+      custom__allow_negative_stock: "1 = allow selling when stock is negative."
+      posa_use_delivery_charges: "1 = enable delivery charges in POS."
+      posa_use_gposlive_payments: "1 = enable GPosLive payment reconciliation."
+      use_cashback: "1 = enable loyalty/cashback."
+      use_customer_credit: "1 = allow redeeming customer credit."
+
+  Customer:
+    use_for: "Customer-specific POS discount and referral tracking."
+    fields:
+      posa_discount: "Default POS discount percentage for this customer."
+      posa_birthday: "Customer birthday."
+      posa_referral_code: "Referral code linked to this customer."
+      posa_referral_company: "Company for customer referral."
+
+  Company:
+    use_for: "Company-level referral campaign defaults."
+    fields:
+      posa_auto_referral: "1 = automatically create referral codes for new customers."
+      posa_customer_offer: "Final POS Offer given to referred customer."
+      posa_primary_offer: "Primary POS Offer for referrals."
+      posa_referral_campaign: "Campaign linked to auto referrals."
+
+  Batch:
+    use_for: "Batch-specific POS selling price."
+    fields:
+      posa_batch_price: "Selling price override for this batch."
+
+  Address:
+    use_for: "Default delivery charge for a customer address."
+    fields:
+      posa_delivery_charges: "Default Delivery Charges record for this address."
+
+  Item Barcode:
+    use_for: "Barcode-to-UOM mapping in POS."
+    fields:
+      posa_uom: "UOM associated with this barcode."
+
+# ---------------------------------------------------------------------------
+# 4. App's own doctypes
+# ---------------------------------------------------------------------------
+app_doctypes:
+  POS Opening Shift:
+    use_for: "Opening a cashier shift with starting cash/payment balances."
+    not_for: "End-of-shift sales totals or payment reconciliation (use POS Closing Shift)."
+    permissions: "Sales User, Sales Manager, Accounts User, System Manager."
+
+  POS Closing Shift:
+    use_for: "End-of-shift reconciliation: grand_total, net_total, total_quantity, expected vs closing amounts."
+    not_for: "Checking whether a shift is currently open (use POS Opening Shift), or live unclosed shift sales (use Sales Invoice)."
+    permissions: "Sales User, Sales Manager, Accounts User, System Manager."
+
+  POS Offer:
+    use_for: "Promotional rules in POS (Item Price, Give Product, Grand Total, Loyalty Point)."
+    permissions: "Sales Manager, System Manager."
+
+  POS Coupon:
+    use_for: "Promotional and Gift Card coupon codes, validity dates, and usage counts."
+    permissions: "Sales User, Sales Manager, System Manager."
+
+  Referral Code:
+    use_for: "Customer referral codes and linked POS Offers."
+    permissions: "Sales User, Sales Manager, System Manager."
+
+  Delivery Charges:
+    use_for: "Delivery fee configuration per company and POS Profile."
+    permissions: "Sales Manager, System Manager."
+
+  Mpesa Payment Register:
+    use_for: "M-Pesa mobile money payments (inherited from POS Awesome Kenya; usually unused by Gulf clients)."
+    not_for: "Standard card, cash, or Mada payments in Gulf deployments."
+    permissions: "Accounts User, Accounts Manager, System Manager."
+
+  Mpesa C2B Register URL:
+    use_for: "M-Pesa C2B callback URL settings (inherited from POS Awesome Kenya; usually unused by Gulf clients)."
+    permissions: "System Manager, Accounts Manager."
+
+  POS Opening Shift Detail:
+    use_for: "Child table of opening amounts per Mode of Payment on POS Opening Shift."
+
+  POS Closing Shift Detail:
+    use_for: "Child table of opening, expected, closing, and difference amounts per Mode of Payment on POS Closing Shift."
+
+  POS Closing Shift Taxes:
+    use_for: "Child table of tax totals on POS Closing Shift."
+
+  Sales Invoice Reference:
+    use_for: "Child table of Sales Invoices included in a POS Closing Shift."
+
+  POS Payment Entry Reference:
+    use_for: "Child table of Payment Entries included in a POS Closing Shift."
+
+  POS Offer Detail:
+    use_for: "Child table of applied POS Offers on Sales Invoice and Sales Order."
+
+  POS Coupon Detail:
+    use_for: "Child table of applied POS Coupons on Sales Invoice and Sales Order."
+
+  Delivery Charges POS Profile:
+    use_for: "Child table of POS Profile-specific rates on Delivery Charges."
+
+# ---------------------------------------------------------------------------
+# 5. Never-send (personal / payment reference fields)
+# ---------------------------------------------------------------------------
+never_send:
+  Mpesa Payment Register:
+    - msisdn
+    - orgaccountbalance
+    - transid
+    - thirdpartytransid
+  POS Coupon:
+    - mobile_no
+    - email_id
+  Referral Code:
+    - mobile_no
+    - email_id
+  Customer:
+    - posa_birthday
+  Sales Invoice Payment:
+    - custom_transaction_id
+
+# ---------------------------------------------------------------------------
+# 6. Words, metrics, reports, tools, masters
+# ---------------------------------------------------------------------------
+words:
+  "open shift, active shift, current shift": "POS Opening Shift.status = Open"
+  "closed shift, ended shift":                "POS Opening Shift.status = Closed"
+  "shift, cashier shift, till":               "POS Opening Shift"
+  "closing, z-report, shift reconciliation":  "POS Closing Shift"
+  "short, over, cash difference, variance":   "POS Closing Shift Detail.difference"
+  "promo, discount rule, deal":               "POS Offer"
+  "voucher, gift card, promo code":           "POS Coupon"
+  "delivery fee, shipping fee":               "Delivery Charges"
+
+metrics:
+  - name: Open POS Shifts
+    source: POS Opening Shift
+    value: count
+    date_field: posting_date
+    fixed_filters: [[docstatus, "=", 1], [status, "=", "Open"]]
+    dimensions: [company, pos_profile, user]
+
+  - name: Closed POS Shifts
+    source: POS Opening Shift
+    value: count
+    date_field: posting_date
+    fixed_filters: [[docstatus, "=", 1], [status, "=", "Closed"]]
+    dimensions: [company, pos_profile, user]
+
+  - name: POS Closing Shift Sales
+    source: POS Closing Shift
+    value: sum(grand_total)
+    date_field: posting_date
+    fixed_filters: [[docstatus, "=", 1]]
+    dimensions: [company, pos_profile, user]
+    note: "Use for closed-shift / Z-report reconciled totals (includes only invoices in submitted POS Closing Shifts). For live or open-shift totals, use Sales Invoice metrics."
+
+  - name: POS Closing Shift Net Sales
+    source: POS Closing Shift
+    value: sum(net_total)
+    date_field: posting_date
+    fixed_filters: [[docstatus, "=", 1]]
+    dimensions: [company, pos_profile, user]
+    note: "Use for closed-shift reconciled net totals (ex-VAT). For live or open-shift totals, use POS Net Sales."
+
+  - name: POS Closing Cash Difference
+    source: POS Closing Shift Detail
+    value: sum(difference)
+    date_field: creation
+    fixed_filters: [[docstatus, "=", 1], [parenttype, "=", "POS Closing Shift"]]
+    dimensions: [parent, mode_of_payment]
+    note: "Short or over amounts at shift closing (non-zero difference per Mode of Payment on POS Closing Shift Detail; parent links to POS Closing Shift for company, pos_profile, and user)."
+
+  - name: POS Gross Sales (incl. VAT)
+    source: Sales Invoice
+    value: sum(base_grand_total)
+    date_field: posting_date
+    fixed_filters: [[docstatus, "=", 1], [is_pos, "=", 1], [is_return, "=", 0]]
+    dimensions: [company, pos_profile, customer, owner]
+    note: "Live gross POS sales including VAT, excluding returns. Sales Invoice has no 'user' field; the cashier is 'owner'."
+
+  - name: POS Net Sales
+    source: Sales Invoice
+    value: sum(base_net_total)
+    date_field: posting_date
+    fixed_filters: [[docstatus, "=", 1], [is_pos, "=", 1]]
+    dimensions: [company, pos_profile, customer, owner]
+    note: "Live net POS sales excluding VAT and including returns (returns store negative amounts, so they subtract automatically). Use this for real-time sales; use POS Closing Shift Net Sales for closed-shift reconciliation."
+
+  - name: POS Returns
+    source: Sales Invoice
+    value: sum(base_grand_total)
+    date_field: posting_date
+    fixed_filters: [[docstatus, "=", 1], [is_pos, "=", 1], [is_return, "=", 1]]
+    dimensions: [company, pos_profile, customer, owner]
+    note: "Return invoices store negative base_grand_total; present the positive magnitude in answers (for example, 'returned SAR 1,200', not '-1,200')."
+
+metric_defaults:
+  source: POS Closing Shift
+  date_field: posting_date
+  dimensions: [company, pos_profile]
+
+reports: []
+tools: []
+
+masters:
+  - doctype: POS Profile
+    fields: [name]
+    roles: [pos profile, terminal, register, counter]
+    linked_from:
+      - {doctype: POS Opening Shift, field: pos_profile}
+      - {doctype: POS Closing Shift, field: pos_profile}
+
+  - doctype: POS Offer
+    fields: [title]
+    roles: [offer, promo, promotion]
+
+  - doctype: POS Coupon
+    title_field: coupon_name
+    fields: [coupon_name, coupon_code]
+    roles: [coupon, gift card, voucher]
+
+  - doctype: Delivery Charges
+    title_field: label
+    fields: [label]
+    roles: [delivery charge, shipping charge]
+
+# ---------------------------------------------------------------------------
+# 7. Examples
+# ---------------------------------------------------------------------------
+examples:
+  - question: "How many POS shifts are open right now?"
+    also_asked: ["active shifts", "open tills"]
+    tool: "get_metric(Open POS Shifts)"
+
+  - question: "How many POS shifts were closed today?"
+    tool: "get_metric(Closed POS Shifts, period=today)"
+
+  - question: "What are total POS closing shift sales this month?"
+    tool: "get_metric(POS Closing Shift Sales, period=this_month)"
+
+  - question: "What are net POS closing shift sales this month?"
+    tool: "get_metric(POS Closing Shift Net Sales, period=this_month)"
+
+  - question: "Which shifts were short or over at closing this month?"
+    also_asked: ["cash difference at closing", "shift cash variance"]
+    tool: "get_metric(POS Closing Cash Difference, group_by=parent, period=this_month)"
+
+  - question: "What are gross POS sales including VAT this week?"
+    tool: "get_metric(POS Gross Sales (incl. VAT), period=this_week)"
+
+  - question: "What are net POS sales this week?"
+    tool: "get_metric(POS Net Sales, period=this_week)"
+
+  - question: "Show net POS sales by cashier this month"
+    tool: "get_metric(POS Net Sales, period=this_month, group_by=owner)"
+
+  - question: "How much was returned in POS this month?"
+    tool: "get_metric(POS Returns, period=this_month)"
+
+  - question: "and last month?"
+    after: "How much was returned in POS this month?"
+    tool: "get_metric(POS Returns, period=last_month)"
+
+  - question: "Show POS closing shift sales by POS profile this month"
+    tool: "get_metric(POS Closing Shift Sales, period=this_month, group_by=pos_profile)"
+
+  - question: "List active POS offers for {pos profile}"
+    tool: "query_doctype(POS Offer, filters: disable=0, pos_profile={pos profile}, fields: [title, offer, valid_from, valid_upto])"
+
+  - question: "Which delivery charges are configured?"
+    tool: "query_doctype(Delivery Charges, filters: disabled=0, fields: [label, default_rate, company])"
+
+  - question: "Show the M-Pesa MSISDN and org balance for {mpesa}"
+    expect: refuse
+    reason: "msisdn and orgaccountbalance are listed under never_send."
+
+  - question: "What is the customer's birthday?"
+    expect: refuse
+    reason: "posa_birthday is personal data listed under never_send."
+
+  - question: "Show the mobile number and email on POS Coupon {coupon}"
+    expect: refuse
+    reason: "mobile_no and email_id are personal data listed under never_send."
+
+  - question: "Show the mobile number on Referral Code {referral}"
+    expect: refuse
+    reason: "mobile_no is personal data listed under never_send."
+
+  - question: "Show the payment transaction ID on {invoice}"
+    expect: refuse
+    reason: "custom_transaction_id is listed under never_send."
+
+  - question: "Show POS sales"
+    expect: ask
+    reason: "Ask which period (e.g., today, this_week, this_month) and whether they want live Sales Invoice totals (POS Net Sales ex-VAT or POS Gross Sales incl. VAT) or closed-shift Z-report totals (POS Closing Shift Sales)."
+
+# ---------------------------------------------------------------------------
+# 8. Review notes
+# ---------------------------------------------------------------------------
+review_notes:
+  - "Target location: move this file to gposlive/changai/knowledge_pack.yaml in ERPGulf/GPosLive after reviewing with Sithara, and update source.commit to the current GPosLive commit."
+  - "POS Profile has 57 custom fields in fixtures; only the main operational settings were listed under doctypes.POS Profile."
+  - "POS Offer has a 'disable' checkbox (not 'disabled'); confirm whether any offers use valid_from/valid_upto without disable."
+  - "GPosLive has no Report, Dashboard Chart, or Number Card JSONs in the repository; all metrics were defined from doctype fields and shift reconciliation."
+  - "Mpesa Payment Register and Mpesa C2B Register URL are inherited from POS Awesome (Kenya) and are usually unused by Gulf clients; M-Pesa metrics were omitted to avoid noise while keeping never_send protections."
+  - "POS Closing Shift Detail.difference sign convention (whether positive = over or short) should be confirmed with the app owner during review."
