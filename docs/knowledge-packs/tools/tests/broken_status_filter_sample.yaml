@@ -27,16 +27,32 @@ status_field:
     "CLEARED": "Standard invoice cleared by ZATCA."
 
 metrics:
-  - name: Invoices With Bad Status
-    source: Sales Invoice
+  - name: Bad Equals
     value: count
-    date_field: posting_date
     fixed_filters: [[custom_zatca_status, "=", "Cleared"]]
+
+  - name: Bad Not Equals
+    value: count
+    fixed_filters: [[custom_zatca_status, "!=", "Cleard"]]
+
+  - name: Bad In
+    value: count
+    fixed_filters: [[custom_zatca_status, "in", ["CLEARED", "Reported"]]]
+
+  - name: Bad Not In
+    value: count
+    fixed_filters: [[custom_zatca_status, "not in", ["Not submitted"]]]
 
 metric_defaults:
   source: Sales Invoice
   date_field: posting_date
 
 examples:
-  - question: "How many invoices have the bad status?"
-    tool: "get_metric(Invoices With Bad Status)"
+  - question: "Count for Bad Equals"
+    tool: "get_metric(Bad Equals)"
+  - question: "Count for Bad Not Equals"
+    tool: "get_metric(Bad Not Equals)"
+  - question: "Count for Bad In"
+    tool: "get_metric(Bad In)"
+  - question: "Count for Bad Not In"
+    tool: "get_metric(Bad Not In)"

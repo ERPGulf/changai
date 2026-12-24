@@ -151,7 +151,12 @@ def main(path):
             for st in statuses:
                 if field == st.get("fieldname") and (not st.get("doctypes") or src in st["doctypes"]):
                     allowed = st.get("values") or {}
-                    check_vals = val if (op == "in" and isinstance(val, list)) else ([val] if op == "=" else [])
+                    if op in ("in", "not in") and isinstance(val, list):
+                        check_vals = val
+                    elif op in ("=", "!="):
+                        check_vals = [val]
+                    else:
+                        check_vals = []
                     for v in check_vals:
                         if v not in allowed:
                             problems.append(
