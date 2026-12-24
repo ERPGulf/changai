@@ -14,7 +14,7 @@ from pathlib import Path
 import pikepdf
 from lxml import etree
 
-from .zatca_qr import decode_zatca_qr
+from .zatca_qr import BINARY_TAGS, decode_zatca_qr
 
 MAX_PDF_BYTES = 25 * 1024 * 1024
 MAX_XML_BYTES = 10 * 1024 * 1024
@@ -25,6 +25,11 @@ NS = {
     "cbc": UBL + "CommonBasicComponents-2",
 }
 ROOT_TAGS = {f"{{{UBL}{name}-2}}{name}" for name in ("Invoice", "CreditNote", "DebitNote")}
+
+# UN/CEFACT codes ZATCA uses in cbc:InvoiceTypeCode.
+DOCUMENT_TYPES = {"388": "invoice", "381": "credit_note", "383": "debit_note"}
+# The first two digits of the code's "name" attribute.
+INVOICE_CATEGORIES = {"01": "standard", "02": "simplified"}
 
 
 class InvoiceReadError(Exception):
@@ -149,6 +154,18 @@ def _decimal(value: str | None) -> Decimal | None:
     return number if number.is_finite() else None
 
 
+def _invoice_type(root: etree._Element) -> dict:
+    code = _text(root, "cbc:InvoiceTypeCode")
+    node = root.find("cbc:InvoiceTypeCode", NS)
+    subtype = node.get("name") if node is not None else None
+    return {
+        "invoice_type_code": code,
+        "invoice_subtype": subtype,
+        "document_type": DOCUMENT_TYPES.get(code),
+        "invoice_category": INVOICE_CATEGORIES.get((subtype or "")[:2]),
+    }
+
+
 def read_invoice_xml(xml_text: str) -> dict:
     """Return the main fields of a UBL invoice, plus its QR code fields.
 
@@ -169,6 +186,8 @@ def read_invoice_xml(xml_text: str) -> dict:
 
     result = {
         "invoice_number": _text(root, "cbc:ID"),
+        "uuid": _text(root, "cbc:UUID"),
+        **_invoice_type(root),
         "issue_date": _text(root, "cbc:IssueDate"),
         "issue_time": _text(root, "cbc:IssueTime"),
         "currency": _text(root, "cbc:DocumentCurrencyCode"),
@@ -236,3 +255,17 @@ def read_pdf_invoice(pdf_path: str | Path) -> dict:
         return {"status": "ok", "invoice": read_invoice_xml(xml_text)}
     except InvoiceReadError as exc:
         return {"status": "error", "message": str(exc)}
+
+
+def invoice_for_model(result: dict) -> dict:
+    """Return a copy of a read_pdf_invoice result that is safe to send to a model.
+
+    The QR's hash, signature and key fields are left out. ``result`` itself is
+    not changed, so the server keeps the full data.
+    """
+    invoice = result.get("invoice")
+    if not invoice or not invoice.get("qr"):
+        return dict(result)
+    hidden = set(BINARY_TAGS.values())
+    qr = {name: value for name, value in invoice["qr"].items() if name not in hidden}
+    return {**result, "invoice": {**invoice, "qr": qr}}

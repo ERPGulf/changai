@@ -1,4 +1,5 @@
 import base64
+from pathlib import Path
 
 import pikepdf
 import pytest
@@ -6,6 +7,7 @@ import pytest
 from changai.changai.api.v3.pdf_xml import (
     InvoiceReadError,
     extract_invoice_xml,
+    invoice_for_model,
     read_invoice_xml,
     read_pdf_invoice,
 )
@@ -143,3 +145,52 @@ def test_missing_file(tmp_path):
 def test_bad_or_hostile_xml(xml):
     with pytest.raises(InvoiceReadError):
         read_invoice_xml(xml)
+
+
+# PDF/A-3 of test invoice ACC-SINV-2026-00431, made on saudi-demo.
+REAL_PDF = Path(__file__).with_name("saudi_demo_invoice.pdf")
+
+
+def test_real_pdf_from_zatca_erpgulf():
+    result = read_pdf_invoice(REAL_PDF)
+    assert result["status"] == "ok"
+    invoice = result["invoice"]
+    assert invoice["invoice_number"] == "ACC-SINV-2026-00431"
+    assert invoice["uuid"]
+    assert invoice["document_type"] == "invoice"
+    assert invoice["invoice_category"] in ("standard", "simplified")
+    assert (invoice["total_with_vat"], invoice["vat_total"]) == ("1150.0", "150.00")
+    assert invoice["qr"]["phase"] == 2
+    assert invoice["warnings"] == []
+
+
+def test_model_copy_has_no_signature_data():
+    result = read_pdf_invoice(REAL_PDF)
+    safe = invoice_for_model(result)["invoice"]["qr"]
+    for name in ("invoice_hash", "digital_signature", "public_key", "certificate_signature"):
+        assert name not in safe
+        assert name in result["invoice"]["qr"] or name == "certificate_signature"
+    assert safe["total_with_vat"] == result["invoice"]["qr"]["total_with_vat"]
+
+
+@pytest.mark.parametrize("result", [{"status": "no_xml"}, {"status": "error", "message": "x"}])
+def test_model_copy_of_a_failed_read(result):
+    assert invoice_for_model(result) == result
+
+
+@pytest.mark.parametrize("code, subtype, expected", [
+    ("388", "0100000", ("invoice", "standard")),
+    ("381", "0200000", ("credit_note", "simplified")),
+    ("383", "0100000", ("debit_note", "standard")),
+])
+def test_type_uuid_and_buyer_vat(code, subtype, expected):
+    extra = f'<cbc:UUID>abc-123</cbc:UUID><cbc:InvoiceTypeCode name="{subtype}">{code}</cbc:InvoiceTypeCode>'
+    xml = make_xml().replace("<cbc:ID>INV-001</cbc:ID>", "<cbc:ID>INV-001</cbc:ID>" + extra)
+    xml = xml.replace(
+        "<cac:PartyLegalEntity><cbc:RegistrationName>Buyer Co",
+        "<cac:PartyTaxScheme><cbc:CompanyID>399999999900003</cbc:CompanyID></cac:PartyTaxScheme>"
+        "<cac:PartyLegalEntity><cbc:RegistrationName>Buyer Co",
+    )
+    invoice = read_invoice_xml(xml)
+    assert (invoice["document_type"], invoice["invoice_category"]) == expected
+    assert (invoice["uuid"], invoice["buyer"]["vat_number"]) == ("abc-123", "399999999900003")
