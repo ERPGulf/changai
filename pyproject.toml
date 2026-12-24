@@ -36,7 +36,9 @@ dependencies = [
     "aiohttp",
     "paramiko",
     "tomli-w",
-    "jellyfish" 
+    "jellyfish",
+    "pikepdf",
+    "lxml"
 ]
 
 [build-system]
